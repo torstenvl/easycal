@@ -43,12 +43,22 @@ function attachDatePicker(inputSelector) {
     iconcont.style.whiteSpace = 'nowrap';
     iconcont.setAttribute('aria-label', 'Open calendar');
     iconcont.setAttribute('role', 'button');
+    iconcont.setAttribute('aria-expanded', 'false');
     iconcont.innerHTML = '&#x1F4C5;&#xFE0E;';
     iconcont.tabIndex = 0;
     iconcont.onkeydown = e => {
         if (e.key === 'Enter' || e.key === ' ') {
-            popup.style.display = popup.style.display === 'block' ? 'none' : 'block';
-            renderCalendar();
+            e.preventDefault();
+            if (popup.style.display === 'block') {
+                popup.style.display = 'none';
+                iconcont.setAttribute('aria-expanded', 'false');
+            } else {
+                focusedDate = input.value ? new Date(input.value + 'T00:00:00') : new Date();
+                viewDate = new Date(focusedDate);
+                popup.style.display = 'block';
+                iconcont.setAttribute('aria-expanded', 'true');
+                renderCalendar();
+            }
         }
     };
     container.appendChild(iconcont);
@@ -66,18 +76,141 @@ function attachDatePicker(inputSelector) {
     container.appendChild(popup);
 
     let viewDate = new Date();
+    let focusedDate = new Date();
+    let calendarHasFocus = false;
 
     iconcont.addEventListener('click', () => {
-        popup.style.display = popup.style.display === 'block' ? 'none' : 'block';
-        renderCalendar();
+        if (popup.style.display === 'block') {
+            popup.style.display = 'none';
+            iconcont.setAttribute('aria-expanded', 'false');
+        } else {
+            focusedDate = input.value ? new Date(input.value + 'T00:00:00') : new Date();
+            viewDate = new Date(focusedDate);
+            popup.style.display = 'block';
+            iconcont.setAttribute('aria-expanded', 'true');
+            renderCalendar();
+        }
     });
 
     popup.addEventListener('click', e => e.stopPropagation());
     document.addEventListener('click', e => {
         if (!e.target.closest('[easycal-container]')) {
-            popup.style.display = 'none';
+            if (popup.style.display === 'block') {
+                popup.style.display = 'none';
+                iconcont.setAttribute('aria-expanded', 'false');
+            }
         }
     });
+
+    function updateFocusedDateStyle() {
+        const cells = popup.querySelectorAll('td[data-date]');
+        cells.forEach(cell => {
+            const day = parseInt(cell.getAttribute('data-date'));
+            const year = viewDate.getFullYear();
+            const month = viewDate.getMonth();
+            const today = new Date();
+            const isCurrentMonth = today.getFullYear() === year && today.getMonth() === month;
+            const isToday = isCurrentMonth && day === today.getDate();
+            const isFocused = focusedDate.getFullYear() === year &&
+                             focusedDate.getMonth() === month &&
+                             focusedDate.getDate() === day;
+
+            let style = 'text-align: center; font-size: smaller; padding: 3px; cursor: pointer;';
+            if (isToday) {
+                style += ' background-color: #cce5ff; font-weight: bold;';
+            }
+            if (isFocused) {
+                if (calendarHasFocus) {
+                    style += ' outline: 2px solid #007acc; background-color: #e6f3ff;';
+                } else {
+                    style += ' outline: 2px solid #999; background-color: #f0f0f0;';
+                }
+            }
+            cell.style.cssText = style;
+        });
+    }
+
+    function announceFocusedDate() {
+        const announcement = document.getElementById('dateAnnouncement');
+        if (announcement) {
+            const dateStr = focusedDate.toLocaleDateString(undefined, {
+                weekday: 'long',
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric'
+            });
+            announcement.textContent = dateStr;
+        }
+    }
+
+    function handleCalendarKeydown(e) {
+        const year = focusedDate.getFullYear();
+        const month = focusedDate.getMonth();
+        const date = focusedDate.getDate();
+
+        switch (e.key) {
+            case 'ArrowLeft':
+                e.preventDefault();
+                focusedDate.setDate(date - 1);
+                if (focusedDate.getMonth() !== month) {
+                    viewDate = new Date(focusedDate);
+                    renderCalendar();
+                } else {
+                    updateFocusedDateStyle();
+                }
+                announceFocusedDate();
+                break;
+            case 'ArrowRight':
+                e.preventDefault();
+                focusedDate.setDate(date + 1);
+                if (focusedDate.getMonth() !== month) {
+                    viewDate = new Date(focusedDate);
+                    renderCalendar();
+                } else {
+                    updateFocusedDateStyle();
+                }
+                announceFocusedDate();
+                break;
+            case 'ArrowUp':
+                e.preventDefault();
+                focusedDate.setDate(date - 7);
+                if (focusedDate.getMonth() !== month) {
+                    viewDate = new Date(focusedDate);
+                    renderCalendar();
+                } else {
+                    updateFocusedDateStyle();
+                }
+                announceFocusedDate();
+                break;
+            case 'ArrowDown':
+                e.preventDefault();
+                focusedDate.setDate(date + 7);
+                if (focusedDate.getMonth() !== month) {
+                    viewDate = new Date(focusedDate);
+                    renderCalendar();
+                } else {
+                    updateFocusedDateStyle();
+                }
+                announceFocusedDate();
+                break;
+            case 'Enter':
+            case ' ':
+                e.preventDefault();
+                const day = focusedDate.getDate().toString().padStart(2, '0');
+                const formatted = `${focusedDate.getFullYear()}-${(focusedDate.getMonth() + 1).toString().padStart(2, '0')}-${day}`;
+                input.value = formatted;
+                popup.style.display = 'none';
+                iconcont.setAttribute('aria-expanded', 'false');
+                iconcont.focus();
+                break;
+            case 'Escape':
+                e.preventDefault();
+                popup.style.display = 'none';
+                iconcont.setAttribute('aria-expanded', 'false');
+                iconcont.focus();
+                break;
+        }
+    }
 
     function renderCalendar() {
         const year = viewDate.getFullYear();
@@ -99,6 +232,7 @@ function attachDatePicker(inputSelector) {
         }).join('');
 
         let html = `
+            <div aria-live="polite" aria-atomic="true" id="dateAnnouncement" style="position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden;"></div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
                 <button id="prevMonth">&lt;</button>
                 <select id="yearSelect">${yearOptions}</select>
@@ -108,7 +242,7 @@ function attachDatePicker(inputSelector) {
             <div style="text-align:center; margin-bottom:10px;">
                 <button id="goToday">Today</button>
             </div>
-            <table style="border-collapse: collapse; width: 100%;">
+            <table id="calendarGrid" role="grid" tabindex="0" aria-label="Calendar for ${new Date(year, month).toLocaleString(undefined, { month: 'long', year: 'numeric' })}" style="border-collapse: collapse; width: 100%; outline: none;">
                 <tr>${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d => `<th style="text-align: center; font-size: smaller; padding: 3px;">${d}</th>`).join('')}</tr>
                 <tr>
         `;
@@ -117,13 +251,37 @@ function attachDatePicker(inputSelector) {
 
         for (let d = 1; d <= daysInMonth; d++) {
             const isToday = isCurrentMonth && d === today.getDate();
+            const isFocused = focusedDate.getFullYear() === year &&
+                             focusedDate.getMonth() === month &&
+                             focusedDate.getDate() === d;
             const todayStyles = isToday ? 'background-color: #cce5ff; font-weight: bold;' : '';
-            html += `<td style="text-align: center; font-size: smaller; padding: 3px; cursor: pointer; ${todayStyles}">${d}</td>`;
+            const focusStyles = isFocused ? (calendarHasFocus ?
+                'outline: 2px solid #007acc; background-color: #e6f3ff;' :
+                'outline: 2px solid #999; background-color: #f0f0f0;') : '';
+            html += `<td data-date="${d}" style="text-align: center; font-size: smaller; padding: 3px; cursor: pointer; ${todayStyles} ${focusStyles}">${d}</td>`;
             if ((d + firstDay) % 7 === 0) html += `</tr><tr>`;
         }
 
         html += `</tr></table>`;
         popup.innerHTML = html;
+
+        const calendarGrid = document.getElementById('calendarGrid');
+        calendarGrid.addEventListener('keydown', handleCalendarKeydown);
+        calendarGrid.addEventListener('focus', () => {
+            calendarHasFocus = true;
+            updateFocusedDateStyle();
+        });
+        calendarGrid.addEventListener('blur', () => {
+            calendarHasFocus = false;
+            updateFocusedDateStyle();
+        });
+
+        if (popup.style.display === 'block') {
+            setTimeout(() => {
+                calendarGrid.focus();
+                announceFocusedDate();
+            }, 0);
+        }
 
         document.getElementById('prevMonth').onclick = () => {
             viewDate.setMonth(viewDate.getMonth() - 1);
@@ -135,14 +293,18 @@ function attachDatePicker(inputSelector) {
         };
         document.getElementById('yearSelect').onchange = e => {
             viewDate.setFullYear(parseInt(e.target.value));
+            focusedDate.setFullYear(parseInt(e.target.value));
             renderCalendar();
         };
         document.getElementById('monthSelect').onchange = e => {
             viewDate.setMonth(parseInt(e.target.value));
+            focusedDate.setFullYear(viewDate.getFullYear());
+            focusedDate.setMonth(parseInt(e.target.value));
             renderCalendar();
         };
         document.getElementById('goToday').onclick = () => {
             viewDate = new Date();
+            focusedDate = new Date();
             renderCalendar();
         };
 
